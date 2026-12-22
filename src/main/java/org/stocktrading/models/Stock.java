@@ -1,7 +1,5 @@
 package org.stocktrading.models;
 
-import java.util.UUID;
-
 public class Stock {
     private final String stockSymbol;
     private final String companyName;

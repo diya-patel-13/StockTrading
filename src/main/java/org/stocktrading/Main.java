@@ -2,18 +2,18 @@ package org.stocktrading;
 
 import org.stocktrading.initializer.StockDataInitializer;
 import org.stocktrading.models.Holding;
+import org.stocktrading.models.Order;
 import org.stocktrading.models.Stock;
 import org.stocktrading.models.User;
 import org.stocktrading.repository.HoldingRepository;
+import org.stocktrading.repository.OrderRepository;
 import org.stocktrading.repository.StockRepository;
 import org.stocktrading.repository.UserRepository;
-import org.stocktrading.services.AuthService;
-import org.stocktrading.services.HoldingService;
-import org.stocktrading.services.StockService;
-import org.stocktrading.services.UserService;
+import org.stocktrading.services.*;
 import org.stocktrading.session.SessionManager;
 
 import java.math.BigDecimal;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Scanner;
 
@@ -29,7 +29,10 @@ public class Main {
 
     private static final HoldingRepository holdingRepository = new HoldingRepository();
     private static final UserService userService = new UserService(userRepository,holdingRepository);
-    private static final HoldingService holdingService = new HoldingService(holdingRepository,userService,stockService);
+
+    private static final OrderRepository orderRepository = new OrderRepository();
+    private static final OrderService orderService = new OrderService(orderRepository);
+    private static final HoldingService holdingService = new HoldingService(holdingRepository,userService,stockService,orderService);
 
     public static void main(String[] args) {
         StockDataInitializer stockDataInitializer = new StockDataInitializer(stockService);
@@ -111,8 +114,9 @@ public class Main {
             System.out.println("3. Buy Stock");
             System.out.println("4. Sell Stock");
             System.out.println("5. View Portfolio");
-            System.out.println("6. Logout");
-            System.out.println("7. Exit");
+            System.out.println("6. Order History");
+            System.out.println("7. Logout");
+            System.out.println("8. Exit");
             System.out.print("Enter your choice: ");
 
             int choice = readInteger();
@@ -139,6 +143,10 @@ public class Main {
                     break;
                 }
                 case 6 :{
+                    viewOrderHistory();
+                    break;
+                }
+                case 7 :{
                     if (!sessionManager.isLoggedIn()) {
                         System.out.println("No user is currently logged in.");
                         break;
@@ -149,7 +157,7 @@ public class Main {
 
                     break;
                 }
-                case 7 :
+                case 8 :
                     return false;
 
                 default:
@@ -287,5 +295,34 @@ public class Main {
     private static BigDecimal getStockPrice()
     {
         return BigDecimal.valueOf(500);
+    }
+
+    private static void viewOrderHistory() {
+        User user = sessionManager.getCurrentUser();
+        List<Order> orders = orderService.getOrderHistory(user.getUserId());
+
+        System.out.println("\n----- Order History -----");
+
+        if (orders.isEmpty()) {
+            System.out.println("No orders found.");
+            return;
+        }
+
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss");
+
+        System.out.printf("%-22s %-15s %-10s %-10s %-15s %-15s%n",
+                "Date & Time", "Stock", "Type", "Quantity", "Price", "Total Amount");
+
+        System.out.println("-".repeat(90));
+
+        for (Order order : orders) {
+            System.out.printf("%-22s %-15s %-10s %-10d %-15.2f %-15.2f%n",
+                    order.getOrderTime().format(formatter),
+                    order.getStock().getStockSymbol(),
+                    order.getOrderType(),
+                    order.getQuantity(),
+                    order.getStockPrice(),
+                    order.getTotalAmount());
+        }
     }
 }

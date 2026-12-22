@@ -1,10 +1,10 @@
 package org.stocktrading.services;
 
 import org.stocktrading.models.Holding;
+import org.stocktrading.models.OrderType;
 import org.stocktrading.models.Stock;
 import org.stocktrading.models.User;
 import org.stocktrading.repository.HoldingRepository;
-import org.stocktrading.repository.UserRepository;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -14,13 +14,15 @@ public class HoldingService {
     private final HoldingRepository holdingRepository;
     private final UserService userService;
     private final StockService stockService;
+    private final OrderService orderService;
 
     public HoldingService(HoldingRepository holdingRepository,UserService userService,
-                          StockService stockService)
+                          StockService stockService,OrderService orderService)
     {
         this.holdingRepository = holdingRepository;
         this.userService = userService;
         this.stockService = stockService;
+        this.orderService = orderService;
     }
 
     public boolean buyStock(User user, String stockSymbol, int quantity, BigDecimal amount)
@@ -61,6 +63,7 @@ public class HoldingService {
             Holding holding = new Holding(stockSymbol,quantity,amount);
             holdingRepository.save(user,holding);
         }
+        orderService.recordOrder(user.getUserId(), stock.get(), OrderType.BUY, quantity, amount);
         return true;
     }
 
@@ -101,6 +104,7 @@ public class HoldingService {
             holding.setQuantity(remainingQuantity);
         }
         userService.addFunds(user,amount);
+        orderService.recordOrder(user.getUserId(), stock.get(), OrderType.SELL, quantity, sellPrice);
         return true;
     }
 
