@@ -216,11 +216,15 @@ public class Main {
         System.out.println("-".repeat(65));
 
         for (Stock stock : stocks) {
-
-            System.out.printf("%-15s %-35s %-15s%n",
-                    stock.getStockSymbol(),
-                    stock.getCompanyName(),
-                    stock.getCategory());
+            try {
+                BigDecimal currentPrice =
+                        stockPriceService.getCurrentPrice(stock.getStockSymbol());
+                System.out.printf("%-15s %-35s %-15s %-15.2f%n",
+                        stock.getStockSymbol(), stock.getCompanyName(), stock.getCategory(), currentPrice);
+            } catch (IOException e) {
+                System.out.printf("%-15s %-35s %-15s %-15s%n",
+                        stock.getStockSymbol(), stock.getCompanyName(), stock.getCategory(), "Unavailable");
+            }
         }
     }
 
