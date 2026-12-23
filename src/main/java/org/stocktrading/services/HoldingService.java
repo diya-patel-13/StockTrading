@@ -6,6 +6,7 @@ import org.stocktrading.models.Stock;
 import org.stocktrading.models.User;
 import org.stocktrading.repository.HoldingRepository;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.Optional;
@@ -15,21 +16,21 @@ public class HoldingService {
     private final UserService userService;
     private final StockService stockService;
     private final OrderService orderService;
+    private final StockPriceService stockPriceService;
 
     public HoldingService(HoldingRepository holdingRepository,UserService userService,
-                          StockService stockService,OrderService orderService)
+                          StockService stockService,OrderService orderService,StockPriceService stockPriceService)
     {
         this.holdingRepository = holdingRepository;
         this.userService = userService;
         this.stockService = stockService;
         this.orderService = orderService;
+        this.stockPriceService = stockPriceService;
     }
 
-    public boolean buyStock(User user, String stockSymbol, int quantity, BigDecimal amount)
+    public boolean buyStock(User user, String stockSymbol, int quantity) throws IOException
     {
-        if(quantity <= 0 || amount == null || amount.signum() <= 0 ||
-                amount.stripTrailingZeros().scale() > 2)
-        {
+        if(quantity <= 0) {
             return false;
         }
         Optional<Stock> stock = stockService.findStockBySymbol(stockSymbol);
@@ -40,38 +41,37 @@ public class HoldingService {
         }
 
         stockSymbol = stock.get().getStockSymbol();
-        BigDecimal totalAmount = amount.multiply(BigDecimal.valueOf(quantity));
         Optional<Holding> existingHolding = holdingRepository.findByStockSymbol(user,stockSymbol);
 
         if(existingHolding.isPresent() && existingHolding.get().getQuantity() > Integer.MAX_VALUE-quantity)
         {
             return false;
         }
-        if(!userService.deductFunds(user,totalAmount))
-        {
+        BigDecimal buyingPrice = stockPriceService.getCurrentPrice(stockSymbol);
+        BigDecimal totalAmount = buyingPrice.multiply(BigDecimal.valueOf(quantity));
+
+        if(!userService.deductFunds(user,totalAmount)) {
             return false;
         }
 
         if(existingHolding.isPresent())
         {
             Holding holding = existingHolding.get();
-            BigDecimal averagePrice = calculateAverageBuyingPrice(holding,quantity,amount);
+            BigDecimal averagePrice = calculateAverageBuyingPrice(holding,quantity,buyingPrice);
             holding.setAverageBuyingPrice(averagePrice);
             holding.setQuantity(holding.getQuantity()+quantity);
         }
         else {
-            Holding holding = new Holding(stockSymbol,quantity,amount);
+            Holding holding = new Holding(stockSymbol,quantity,buyingPrice);
             holdingRepository.save(user,holding);
         }
-        orderService.recordOrder(user.getUserId(), stock.get(), OrderType.BUY, quantity, amount);
+        orderService.recordOrder(user.getUserId(), stock.get(), OrderType.BUY, quantity, buyingPrice);
         return true;
     }
 
-    public boolean sellStock(User user,String stockSymbol,int quantity, BigDecimal sellPrice)
+    public boolean sellStock(User user,String stockSymbol,int quantity) throws IOException
     {
-        if(quantity <= 0 || sellPrice == null ||sellPrice.signum() <= 0 ||
-            sellPrice.stripTrailingZeros().scale() > 2)
-        {
+        if(quantity <= 0) {
             return false;
         }
 
@@ -89,10 +89,16 @@ public class HoldingService {
         }
 
         Holding holding = exisitingHolding.get();
-        if(holding.getQuantity() < quantity)
+        if(holding.getQuantity() < quantity) {
             return false;
+        }
 
-        BigDecimal amount = sellPrice.multiply(BigDecimal.valueOf(quantity));
+        BigDecimal sellingPrice = stockPriceService.getCurrentPrice(stockSymbol);
+        BigDecimal totalAmount = sellingPrice.multiply(BigDecimal.valueOf(quantity));
+
+        if (!userService.addFunds(user, totalAmount)) {
+            return false;
+        }
 
         int remainingQuantity = holding.getQuantity() - quantity;
 
@@ -103,8 +109,7 @@ public class HoldingService {
         else {
             holding.setQuantity(remainingQuantity);
         }
-        userService.addFunds(user,amount);
-        orderService.recordOrder(user.getUserId(), stock.get(), OrderType.SELL, quantity, sellPrice);
+        orderService.recordOrder(user.getUserId(), stock.get(), OrderType.SELL, quantity, sellingPrice);
         return true;
     }
 

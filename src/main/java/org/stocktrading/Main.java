@@ -12,7 +12,9 @@ import org.stocktrading.repository.UserRepository;
 import org.stocktrading.services.*;
 import org.stocktrading.session.SessionManager;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Scanner;
@@ -32,20 +34,32 @@ public class Main {
 
     private static final OrderRepository orderRepository = new OrderRepository();
     private static final OrderService orderService = new OrderService(orderRepository);
-    private static final HoldingService holdingService = new HoldingService(holdingRepository,userService,stockService,orderService);
+
+    private static final StockPriceService stockPriceService = new StockPriceService(Path.of("stock-data"));
+    private static final HoldingService holdingService = new HoldingService(holdingRepository,userService,stockService,orderService,stockPriceService);
 
     public static void main(String[] args) {
         StockDataInitializer stockDataInitializer = new StockDataInitializer(stockService);
         stockDataInitializer.initializeStocks();
 
-        boolean running = true;
+        try (stockPriceService; scanner) {
+            stockPriceService.startPriceUpdates(stockService.getAll());
 
-        while (running) {
-            if (sessionManager.isLoggedIn()) {
-                running = dashboardMenu();
-            } else {
-                running = authenticationMenu();
+            boolean running = true;
+
+            while (running) {
+                if (sessionManager.isLoggedIn()) {
+                    running = dashboardMenu();
+                } else {
+                    running = authenticationMenu();
+                }
             }
+        }catch (IOException e) {
+
+            System.out.println(
+                    "Unable to initialize stock prices: "
+                            + e.getMessage()
+            );
         }
         scanner.close();
         System.out.println("Exiting application");
@@ -248,16 +262,19 @@ public class Main {
             return;
         }
 
-        BigDecimal buyingPrice = getStockPrice();
+        try {
+            if (holdingService.buyStock(user, stockSymbol, quantity)) {
+                System.out.println("Stock purchased successfully!");
+                System.out.printf("Available Funds: ₹%.2f%n",
+                        userService.getAvailableFunds(user));
+            } else {
+                System.out.println("Invalid stock or insufficient funds.");
+            }
+        }catch (IOException e) {
 
-        if(holdingService.buyStock(user,stockSymbol,quantity,buyingPrice))
-        {
-            System.out.println("Stock purchased successfully!");
-            System.out.printf("Available Funds: ₹%.2f%n",
-                    userService.getAvailableFunds(user));
-        }
-        else {
-            System.out.println("Invalid stock or insufficient funds.");
+            System.out.println(
+                    "Unable to fetch stock price. Purchase cancelled."
+            );
         }
     }
 
@@ -270,16 +287,19 @@ public class Main {
         System.out.println("Enter Stock Quantity: ");
         int quantity = readInteger();
 
-        BigDecimal sellingPrice = getStockPrice();
+        try {
+            if (holdingService.sellStock(user, stockSymbol, quantity)) {
+                System.out.println("Stock sold successfully!");
+                System.out.printf("Available Funds: ₹%.2f%n",
+                        userService.getAvailableFunds(user));
+            } else {
+                System.out.println("Invalid stock or insufficient funds.");
+            }
+        }catch (IOException e) {
 
-        if(holdingService.sellStock(user,stockSymbol,quantity,sellingPrice))
-        {
-            System.out.println("Stock sold successfully!");
-            System.out.printf("Available Funds: ₹%.2f%n",
-                    userService.getAvailableFunds(user));
-        }
-        else {
-            System.out.println("Invalid stock or insufficient funds.");
+            System.out.println(
+                    "Unable to fetch stock price. Sale cancelled."
+            );
         }
 
     }
@@ -310,15 +330,17 @@ public class Main {
 
         DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd-MM-yyyy HH:mm:ss");
 
-        System.out.printf("%-22s %-15s %-10s %-10s %-15s %-15s%n",
-                "Date & Time", "Stock", "Type", "Quantity", "Price", "Total Amount");
+        System.out.printf("%-22s %-10s %-30s %-10s %-10s %-10s %-10s %-15s%n",
+                "Date & Time", "Stock","CompanyName","Category", "Type", "Quantity", "Price", "Total Amount");
 
-        System.out.println("-".repeat(90));
+        System.out.println("-".repeat(120));
 
         for (Order order : orders) {
-            System.out.printf("%-22s %-15s %-10s %-10d %-15.2f %-15.2f%n",
+            System.out.printf("%-22s %-10s %-30s %-10s %-10s %-10s %-10s %-15s%n",
                     order.getOrderTime().format(formatter),
                     order.getStock().getStockSymbol(),
+                    order.getStock().getCompanyName(),
+                    order.getStock().getCategory(),
                     order.getOrderType(),
                     order.getQuantity(),
                     order.getStockPrice(),
